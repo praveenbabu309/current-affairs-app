@@ -31,3 +31,7 @@ All routes use the `/api/news` prefix:
 | GET | `/bank-exam/search?keyword=RBI` | Search bank-exam article titles, content, and summaries |
 
 Supported categories are `BANKING_RBI`, `ECONOMY_FINANCE`, `GOVERNMENT_SCHEMES`, `NATIONAL_AFFAIRS`, `INTERNATIONAL_AFFAIRS`, `APPOINTMENTS`, `AWARDS`, `REPORTS_INDEXES`, `SCIENCE_TECHNOLOGY`, `INSURANCE`, and `SPORTS`.
+
+## API documentation
+
+Run the application and open Swagger UI at [http://localhost:8000/swagger-ui.html](http://localhost:8000/swagger-ui.html). The OpenAPI specification is available at [http://localhost:8000/v3/api-docs](http://localhost:8000/v3/api-docs).
