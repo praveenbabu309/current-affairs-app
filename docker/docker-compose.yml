@@ -1,0 +1,36 @@
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: current-affairs-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-current_affairs_db}
+      POSTGRES_USER: ${POSTGRES_USER:-current_affairs_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-current_affairs_password}
+
+    ports:
+      - "55431:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: news-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@example.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin123}
+    ports:
+      - "9080:80"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
