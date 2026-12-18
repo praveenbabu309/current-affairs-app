@@ -23,7 +23,7 @@ public class CurrentAffairsDigestScheduler {
     }
 
    // @Scheduled(cron = "0 0 8 * * *", zone = "Asia/Kolkata")
-   @Scheduled(cron = "0 */2 * * * *", zone = "Asia/Kolkata")
+   //@Scheduled(cron = "0 */2 * * * *", zone = "Asia/Kolkata")
     public void sendDailyDigest() throws MessagingException {
         List<News> newlyFetchedArticles = newsService.fetchAndSaveNewsArticles();
         if (!newlyFetchedArticles.isEmpty()) {

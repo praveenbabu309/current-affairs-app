@@ -11,16 +11,23 @@ import org.springframework.web.client.RestClient;
 
 import tools.jackson.databind.JsonNode;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.util.Map;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 @Service
 public class BankExamNewsService {
 
     private static final ZoneId INDIA_ZONE =
             ZoneId.of("Asia/Kolkata");
+    private static final int PAGE_SIZE = 50;
+    private static final int MAX_PAGES = 2;
 
     private final NewsRepository newsRepository;
     private final GeminiAiService geminiAiService;
@@ -44,6 +51,10 @@ public class BankExamNewsService {
     public int fetchAndSaveBankExamNews() {
 
         LocalDate today = LocalDate.now(INDIA_ZONE);
+        LocalDate yesterday = today.minusDays(1);
+        Instant from = yesterday.atStartOfDay(INDIA_ZONE).toInstant();
+        Instant to = today.plusDays(1).atStartOfDay(INDIA_ZONE)
+                .toInstant().minusNanos(1);
 
         String domains = String.join(",",
                 "thehindu.com",
@@ -59,148 +70,166 @@ public class BankExamNewsService {
                 "theprint.in"
         );
 
-        JsonNode response = restClient.get()
-                .uri(uriBuilder -> uriBuilder
-                        .path("/everything")
-                        .queryParam("q", "India OR Indian")
-                        .queryParam("language", "en")
-                        .queryParam("domains", domains)
-                        .queryParam("from", today.minusDays(1))
-                        .queryParam("to", today.plusDays(1))
-                        .queryParam("sortBy", "publishedAt")
-                        .queryParam("pageSize", 50)
-                        .build())
-                .header("X-Api-Key", apiKey)
-                .retrieve()
-                .body(JsonNode.class);
-
-        if (response == null) {
-            throw new RuntimeException("NewsAPI returned an empty response");
-        }
-
-        JsonNode articles = response.path("articles");
-
+        List<News> newsList = new ArrayList<>();
+        Set<String> processedUrls = new HashSet<>();
         int saved = 0;
+        int totalResults = 0;
+        int totalReceived = 0;
         int skippedOld = 0;
         int skippedDuplicate = 0;
+        int skippedInvalid = 0;
         int skippedIrrelevant = 0;
         int failed = 0;
 
-        for (JsonNode article : articles) {
+        for (int page = 1; page <= MAX_PAGES; page++) {
+            int currentPage = page;
+            JsonNode response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/everything")
+                            .queryParam("q", "India OR Indian")
+                            .queryParam("language", "en")
+                            .queryParam("domains", domains)
+                            .queryParam("from", from.toString())
+                            .queryParam("to", to.toString())
+                            .queryParam("sortBy", "publishedAt")
+                            .queryParam("pageSize", PAGE_SIZE)
+                            .queryParam("page", currentPage)
+                            .build())
+                    .header("X-Api-Key", apiKey)
+                    .retrieve()
+                    .body(JsonNode.class);
 
-            try {
+            if (response == null ||
+                    !"ok".equals(response.path("status").asText())) {
+                throw new RuntimeException(
+                        "Failed to fetch bank exam news from NewsAPI, page: "
+                                + currentPage);
+            }
+
+            totalResults = response.path("totalResults").asInt();
+            JsonNode articles = response.path("articles");
+            if (!articles.isArray()) {
+                throw new RuntimeException(
+                        "NewsAPI returned an invalid articles list, page: "
+                                + currentPage);
+            }
+            if (articles.isEmpty()) {
+                break;
+            }
+
+            totalReceived += articles.size();
+            for (JsonNode article : articles) {
+
                 String title = article.path("title").asText("");
                 String url = article.path("url").asText("");
                 String source = article.path("source")
                         .path("name").asText("Unknown");
-
-                String publishedAt =
-                        article.path("publishedAt").asText("");
-
-                String content = article.path("content").asText("");
-
-                if (content.isBlank()) {
-                    content = article.path("description").asText("");
-                }
-
-                if (title.isBlank() || url.isBlank() || content.isBlank()) {
+                String publishedAt = article.path("publishedAt").asText("");
+                if (title.isBlank() || url.isBlank() || publishedAt.isBlank()) {
+                    skippedInvalid++;
                     continue;
                 }
 
-                if (!isPublishedYesterday(publishedAt)) {
+                LocalDate publishedDate;
+                try {
+                    publishedDate = OffsetDateTime.parse(publishedAt)
+                            .atZoneSameInstant(INDIA_ZONE)
+                            .toLocalDate();
+                } catch (DateTimeParseException e) {
+                    skippedInvalid++;
+                    continue;
+                }
+
+                if (publishedDate.isBefore(yesterday) ||
+                        publishedDate.isAfter(today)) {
                     skippedOld++;
                     continue;
                 }
 
-                if (newsRepository.existsByUrl(url)) {
+                if (!processedUrls.add(url) ||
+                        newsRepository.existsByUrl(url)) {
                     skippedDuplicate++;
                     continue;
                 }
 
-                String analysis =
-                        geminiAiService.analyzeBankExamNews(title, content);
+                String description = article.path("description").asText("");
+                String newsApiContent = article.path("content").asText("");
+                String content = description.isBlank()
+                        ? newsApiContent
+                        : description;
+                if (content.isBlank()) {
+                    content = title;
+                }
 
-                String[] parts = analysis.split("\\R", 2);
+                try {
+                    String analysis =
+                            geminiAiService.analyzeBankExamNews(title, content);
+                    String[] parts = analysis.split("\\R", 2);
 
-                if (parts.length < 2 ||
-                        !parts[0].trim().startsWith("CATEGORY:")) {
+                    if (parts.length < 2 ||
+                            !parts[0].trim().startsWith("CATEGORY:")) {
+                        failed++;
+                        continue;
+                    }
+
+                    String category = parts[0]
+                            .replace("CATEGORY:", "")
+                            .trim()
+                            .toUpperCase();
+
+                    String summary = parts[1]
+                            .replaceFirst("(?i)^\\s*SUMMARY\\s*:\\s*", "")
+                            .trim();
+
+                    if ("NOT_RELEVANT".equals(category) ||
+                            !isValidCategory(category) ||
+                            summary.isBlank()) {
+                        skippedIrrelevant++;
+                        continue;
+                    }
+
+                    News news = News.builder()
+                            .title(title)
+                            .content(content)
+                            .summary(summary)
+                            .source(source)
+                            .category(category)
+                            .publishedDate(publishedDate)
+                            .url(url)
+                            .build();
+
+                    newsList.add(news);
+                    saved++;
+                } catch (Exception e) {
                     failed++;
-                    continue;
+                    System.err.println(
+                            "Bank exam article failed: " + title + " | "
+                                    + e.getMessage());
                 }
+            }
 
-                String category = parts[0]
-                        .replace("CATEGORY:", "")
-                        .trim()
-                        .toUpperCase();
-
-                String summary = parts[1]
-                        .replaceFirst("(?i)^\\s*SUMMARY\\s*:\\s*", "")
-                        .trim();
-
-                if ("NOT_RELEVANT".equals(category) ||
-                        !isValidCategory(category) ||
-                        summary.isBlank()) {
-                    skippedIrrelevant++;
-                    continue;
-                }
-
-                LocalDate publishedDate =
-                        OffsetDateTime.parse(publishedAt)
-                                .atZoneSameInstant(INDIA_ZONE)
-                                .toLocalDate();
-
-                News news = News.builder()
-                        .title(title)
-                        .content(content)
-                        .summary(summary)
-                        .source(source)
-                        .category(category)
-                        .publishedDate(publishedDate)
-                        .url(url)
-                        .build();
-
-                newsRepository.save(news);
-                saved++;
-
-                System.out.println(
-                        "Bank exam news saved: " + title +
-                                " | Category: " + category);
-
-            } catch (Exception e) {
-                failed++;
-                System.err.println(
-                        "Bank exam article failed: " + e.getMessage());
+            if (page * PAGE_SIZE >= totalResults ||
+                    articles.size() < PAGE_SIZE) {
+                break;
             }
         }
 
+        if (!newsList.isEmpty()) {
+            saved = newsRepository.saveAll(newsList).size();
+        }
+
         System.out.println("======= BANK EXAM NEWS REPORT =======");
+        System.out.println("Total API results: " + totalResults);
+        System.out.println("Total received: " + totalReceived);
         System.out.println("Saved: " + saved);
         System.out.println("Old articles skipped: " + skippedOld);
         System.out.println("Duplicates skipped: " + skippedDuplicate);
+        System.out.println("Invalid articles skipped: " + skippedInvalid);
         System.out.println("Irrelevant articles skipped: " + skippedIrrelevant);
         System.out.println("Failed: " + failed);
         System.out.println("=====================================");
 
         return saved;
-    }
-
-
-    private boolean isPublishedYesterday(String publishedAt) {
-
-        if (publishedAt == null || publishedAt.isBlank()) {
-            return false;
-        }
-
-        LocalDate articleDate = OffsetDateTime
-                .parse(publishedAt)
-                .atZoneSameInstant(ZoneId.of("Asia/Kolkata"))
-                .toLocalDate();
-
-        LocalDate yesterday = LocalDate.now(
-                ZoneId.of("Asia/Kolkata")
-        ).minusDays(1);
-
-        return articleDate.equals(yesterday);
     }
 
 
