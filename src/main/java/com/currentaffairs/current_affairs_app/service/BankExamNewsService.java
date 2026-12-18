@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class BankExamNewsService {
@@ -28,6 +30,19 @@ public class BankExamNewsService {
             ZoneId.of("Asia/Kolkata");
     private static final int PAGE_SIZE = 50;
     private static final int MAX_PAGES = 2;
+    private static final List<String> BANK_EXAM_CATEGORIES = List.of(
+            "BANKING_RBI",
+            "ECONOMY_FINANCE",
+            "GOVERNMENT_SCHEMES",
+            "NATIONAL_AFFAIRS",
+            "INTERNATIONAL_AFFAIRS",
+            "APPOINTMENTS",
+            "AWARDS",
+            "REPORTS_INDEXES",
+            "SCIENCE_TECHNOLOGY",
+            "INSURANCE",
+            "SPORTS"
+    );
 
     private final NewsRepository newsRepository;
     private final GeminiAiService geminiAiService;
@@ -230,6 +245,44 @@ public class BankExamNewsService {
         System.out.println("=====================================");
 
         return saved;
+    }
+
+    public List<News> getYesterdayNews() {
+        LocalDate yesterday = LocalDate.now(INDIA_ZONE).minusDays(1);
+        return newsRepository.findBankExamNewsBetween(
+                BANK_EXAM_CATEGORIES, yesterday, yesterday);
+    }
+
+    public List<News> getTodayNews() {
+        LocalDate today = LocalDate.now(INDIA_ZONE);
+        return newsRepository.findBankExamNewsBetween(
+                BANK_EXAM_CATEGORIES, today, today);
+    }
+
+    public List<News> getNewsForLastDays(int days) {
+        LocalDate today = LocalDate.now(INDIA_ZONE);
+        return newsRepository.findBankExamNewsBetween(
+                BANK_EXAM_CATEGORIES, today.minusDays(days - 1L), today);
+    }
+
+    public List<News> getNewsByCategory(String category) {
+        String normalizedCategory = category.trim().toUpperCase();
+        if (!BANK_EXAM_CATEGORIES.contains(normalizedCategory)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Unsupported bank exam category: " + category);
+        }
+        return newsRepository.findBankExamNewsByCategory(
+                BANK_EXAM_CATEGORIES, normalizedCategory);
+    }
+
+    public List<News> searchNews(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Search keyword must not be blank");
+        }
+        return newsRepository.searchBankExamNews(
+                BANK_EXAM_CATEGORIES, keyword.trim());
     }
 
 

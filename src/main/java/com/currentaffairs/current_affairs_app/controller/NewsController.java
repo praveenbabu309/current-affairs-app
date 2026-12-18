@@ -3,8 +3,10 @@ package com.currentaffairs.current_affairs_app.controller;
 
 import com.currentaffairs.current_affairs_app.service.BankExamNewsService;
 import com.currentaffairs.current_affairs_app.service.NewsService;
+import com.currentaffairs.current_affairs_app.entity.News;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -38,5 +40,37 @@ public class NewsController {
                 "message", "Bank exam news fetched successfully",
                 "articlesSaved", saved
         );
+    }
+
+    @GetMapping("/bank-exam/yesterday")
+    public List<News> getYesterdayBankExamNews() {
+        return bankExamNewsService.getYesterdayNews();
+    }
+
+    @GetMapping("/bank-exam/today")
+    public List<News> getTodayBankExamNews() {
+        return bankExamNewsService.getTodayNews();
+    }
+
+    @GetMapping("/bank-exam/week")
+    public List<News> getBankExamNewsForLastWeek() {
+        return bankExamNewsService.getNewsForLastDays(7);
+    }
+
+    @GetMapping("/bank-exam/month")
+    public List<News> getBankExamNewsForLastMonth() {
+        return bankExamNewsService.getNewsForLastDays(30);
+    }
+
+    @GetMapping("/bank-exam/category/{category}")
+    public List<News> getBankExamNewsByCategory(
+            @PathVariable String category) {
+        return bankExamNewsService.getNewsByCategory(category);
+    }
+
+    @GetMapping("/bank-exam/search")
+    public List<News> searchBankExamNews(
+            @RequestParam String keyword) {
+        return bankExamNewsService.searchNews(keyword);
     }
 }
