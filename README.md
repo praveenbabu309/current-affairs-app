@@ -35,3 +35,7 @@ Supported categories are `BANKING_RBI`, `ECONOMY_FINANCE`, `GOVERNMENT_SCHEMES`,
 ## API documentation
 
 Run the application and open Swagger UI at [http://localhost:8000/swagger-ui.html](http://localhost:8000/swagger-ui.html). The OpenAPI specification is available at [http://localhost:8000/v3/api-docs](http://localhost:8000/v3/api-docs).
+
+## Frontend CORS
+
+The API allows local frontend origins at `http://localhost:3000`, `http://localhost:5173`, and `http://localhost:4200`. To allow a different frontend origin, set `APP_CORS_ALLOWED_ORIGINS` to a comma-separated list of exact origins (scheme, hostname, and port), for example `http://localhost:5174`. Do not use a wildcard origin for a deployed application.
