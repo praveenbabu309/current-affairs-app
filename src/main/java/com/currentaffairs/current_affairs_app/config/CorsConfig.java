@@ -11,7 +11,7 @@ public class CorsConfig implements WebMvcConfigurer {
     private final String[] allowedOrigins;
 
     public CorsConfig(
-            @Value("${app.cors.allowed-origins:http://localhost:3000,http://localhost:5173,http://localhost:4200}")
+            @Value("${app.cors.allowed-origins:https://current-affairs-app-ui-production.up.railway.app,http://localhost:3000,http://localhost:5173,http://localhost:4200}")
             String allowedOrigins) {
         this.allowedOrigins = allowedOrigins.split(",");
         for (int i = 0; i < this.allowedOrigins.length; i++) {
